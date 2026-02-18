@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OffGridLink</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#2563eb">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval'; connect-src * 'unsafe-inline';">
+    <script src="./tailwindcss.js"></script>
+    <!-- PouchDB (using CDN for simplicity in this prototype, or local if preferred later) -->
+    <!-- PouchDB (local) -->
+    <script src="./pouchdb.min.js"></script>
+    <style>
+        /* Custom scrollbar for a premium feel */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+    </style>
+</head>
+
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <header class="bg-white shadow-md z-10 p-4 flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+            <div class="bg-blue-600 text-white p-2 rounded-lg">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                    stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+            </div>
+            <h1 class="text-xl font-bold text-gray-800">OffGridLink</h1>
+        </div>
+        <div class="flex items-center space-x-4">
+            <button id="settings-btn" class="text-gray-500 hover:text-gray-700">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                    stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+            </button>
+            <div id="sync-status" class="flex items-center space-x-1 text-sm text-gray-500">
+                <span class="w-2 h-2 rounded-full bg-gray-400"></span>
+                <span>Offline</span>
+            </div>
+            <button id="p2p-btn" class="text-blue-600 hover:text-blue-800 font-medium text-sm">P2P Connect</button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-y-auto p-4 md:p-8">
+        <div class="max-w-4xl mx-auto">
+
+            <!-- Actions Bar -->
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-semibold text-gray-800">My Files</h2>
+                <div>
+                    <label
+                        class="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition duration-200 flex items-center space-x-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
+                            stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                        </svg>
+                        <span>Upload File</span>
+                        <input type="file" id="file-input" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <!-- File List -->
+            <div id="file-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- Example Card (will be generated dynamically) -->
+                <!-- 
+                <div class="bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow p-4 border border-gray-100 flex items-start space-x-3">
+                    <div class="bg-gray-100 p-3 rounded-lg text-gray-500">
+                        <svg ... file icon ... />
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium text-gray-900 truncate">Project_Specs.pdf</p>
+                        <p class="text-xs text-gray-500">2.4 MB • 2 mins ago</p>
+                    </div>
+                </div>
+                -->
+                <div class="text-gray-500 text-center col-span-full py-10">
+                    No files stored yet. Upload one to get started!
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md mx-4">
+            <h3 class="text-lg font-bold text-gray-900 mb-4">Server Settings</h3>
+            <p class="text-sm text-gray-600 mb-4">
+                Configure the IP address of your Laptop/Server.
+            </p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block mb-2 text-sm font-medium text-gray-900">Server IP Address</label>
+                    <input type="text" id="settings-ip"
+                        class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5"
+                        placeholder="e.g. 192.168.43.101">
+                </div>
+                <div>
+                    <label class="block mb-2 text-sm font-medium text-gray-900">Port (Default: 5984)</label>
+                    <input type="text" id="settings-port"
+                        class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5"
+                        placeholder="5984" value="5984">
+                </div>
+                <div class="flex space-x-3 pt-4">
+                    <button id="save-settings-btn"
+                        class="flex-1 text-white bg-blue-600 hover:bg-blue-700 font-medium rounded-lg text-sm px-5 py-2.5 text-center">Save
+                        & Connect</button>
+                    <button id="close-settings-btn"
+                        class="text-gray-500 bg-white hover:bg-gray-100 focus:ring-4 focus:outline-none focus:ring-blue-300 rounded-lg border border-gray-200 text-sm font-medium px-5 py-2.5 hover:text-gray-900 focus:z-10">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P2P Modal (Hidden by default) -->
+    <div id="p2p-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md mx-4">
+            <h3 class="text-lg font-bold text-gray-900 mb-4">Peer-to-Peer Connection</h3>
+            <p class="text-sm text-gray-600 mb-4">
+                Share files directly with devices on your local network or via WebRTC.
+            </p>
+
+            <div class="mb-4 text-center">
+                <button id="auto-connect-btn"
+                    class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline mb-2">
+                    Auto Connect (Same Network)
+                </button>
+                <p class="text-xs text-gray-500">Or use manual copy-paste below:</p>
+            </div>
+
+            <!-- Signaling -->
+            <div class="space-y-4">
+                <div class="flex flex-col space-y-2">
+                    <label class="text-xs font-semibold uppercase text-gray-500 tracking-wider">Your ID (Offer)</label>
+                    <div class="flex space-x-2">
+                        <input type="text" id="my-peer-id" readonly
+                            class="flex-1 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 p-2.5"
+                            placeholder="Generating...">
+                        <button id="copy-offer-btn"
+                            class="text-white bg-gray-600 hover:bg-gray-700 font-medium rounded-lg text-sm px-3 py-2">Copy</button>
+                    </div>
+                </div>
+
+                <div class="flex flex-col space-y-2">
+                    <label class="text-xs font-semibold uppercase text-gray-500 tracking-wider">Partner ID
+                        (Answer)</label>
+                    <input type="text" id="partner-peer-id"
+                        class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 p-2.5"
+                        placeholder="Paste partner's ID here...">
+                </div>
+
+                <div class="flex space-x-3 pt-2">
+                    <button id="connect-btn"
+                        class="flex-1 text-white bg-blue-600 hover:bg-blue-700 font-medium rounded-lg text-sm px-5 py-2.5 text-center">Connect</button>
+                    <button id="close-p2p-modal"
+                        class="text-gray-500 bg-white hover:bg-gray-100 focus:ring-4 focus:outline-none focus:ring-blue-300 rounded-lg border border-gray-200 text-sm font-medium px-5 py-2.5 hover:text-gray-900 focus:z-10">Cancel</button>
+                </div>
+            </div>
+
+            <div id="p2p-status-msg" class="mt-4 text-xs text-center text-gray-500"></div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="./src/db.js"></script>
+    <script src="./src/sync.js"></script>
+    <script src="./src/webrtc.js"></script>
+    <script src="./src/app.js"></script>
+    <script>
+        // Check if running in Electron
+        const isElectron = /Electron/.test(navigator.userAgent);
+
+        if ('serviceWorker' in navigator && !isElectron) {
+            navigator.serviceWorker.register('service-worker.js')
+                .then(reg => console.log('Service Worker Registered!', reg))
+                .catch(err => console.log('Service Worker Registration Failed!', err));
+        } else if (isElectron) {
+            console.log('Running in Electron: Service Worker disabled (not needed for local files).');
+        }
+    </script>
+</body>
+
+</html>

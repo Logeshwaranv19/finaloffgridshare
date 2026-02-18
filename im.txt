@@ -1,0 +1,16 @@
+On laptop: http://localhost:8080/public/index.html
+On phone: http://192.168.43.101:8080/public/index.html
+CouchDB Utils: http://localhost:5984/_utils
+
+1. On your Laptop:
+http://localhost:8080/public/index.html
+
+2. On your Mobile (connected to the same Wi-Fi):
+http://192.168.43.101:8080/public/index.html
+Laptop: http://localhost:8080/public/index.html
+Mobile: http://192.168.43.101:8080/public/index.html
+
+powershell
+start http://192.168.43.101:8080/public/index.html
+Note: The npm run start command must be running in a separate terminal window for the link to work on your phone.
+
