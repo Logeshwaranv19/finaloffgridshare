@@ -17,14 +17,26 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!file) return;
 
             if (typeof window.sendDirectFile === 'function') {
-                // Determine if we confirm or just send
-                // For now, straight to send
                 await window.sendDirectFile(file);
-                // Reset input so same file can be selected again if needed
                 directFileInput.value = '';
             } else {
                 alert('P2P module not ready. Please connect first.');
                 directFileInput.value = '';
+            }
+        });
+    }
+
+    const mainQuickShareInput = document.getElementById('main-quick-share-input');
+    if (mainQuickShareInput) {
+        mainQuickShareInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (window.openP2PModal) {
+                window.pendingQuickShareFile = file;
+                window.openP2PModal();
+                alert('File ready! Now use "Pair Now" to send it instantly.');
+                mainQuickShareInput.value = '';
             }
         });
     }
@@ -34,6 +46,13 @@ document.addEventListener('DOMContentLoaded', () => {
         fileInput.addEventListener('change', async (event) => {
             const file = event.target.files[0];
             if (!file) return;
+
+            // SAFETY: Prevent memory crashes for large files in PouchDB
+            if (file.size > 50 * 1024 * 1024) {
+                alert('File is too large for the Vault (>50MB). Please use Quick Share instead for large files!');
+                fileInput.value = '';
+                return;
+            }
 
             try {
                 // Read file as Blob/Base64
@@ -145,46 +164,47 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function createFileCard(doc) {
         const div = document.createElement('div');
-        div.className = 'bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow p-4 border border-gray-100 flex items-start space-x-3';
+        div.className = 'bg-white rounded-2xl shadow-sm hover:shadow-md transition-all p-4 border border-gray-100 flex flex-col sm:flex-row items-center sm:items-start space-y-3 sm:space-y-0 sm:space-x-4';
 
-
-        const icon = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        const icon = `<svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                       </svg>`;
 
-        // Format date and size
-        let dateStr = 'Unknown Date';
+        let dateStr = 'Unknown';
         try { dateStr = new Date(doc.createdAt).toLocaleDateString(); } catch (e) { }
 
         let sizeStr = '0 KB';
-        if (doc.size) sizeStr = (doc.size / 1024).toFixed(1) + ' KB';
+        if (doc.size) {
+            if (doc.size > 1024 * 1024) sizeStr = (doc.size / (1024 * 1024)).toFixed(1) + ' MB';
+            else sizeStr = (doc.size / 1024).toFixed(1) + ' KB';
+        }
 
         div.innerHTML = `
-            <div class="bg-gray-100 p-3 rounded-lg text-gray-500">
+            <div class="bg-blue-50 p-3 rounded-2xl text-blue-500 shrink-0">
                 ${icon}
             </div>
-            <div class="flex-1 min-w-0">
-                <p class="text-sm font-medium text-gray-900 truncate">${doc.name}</p>
-                <p class="text-xs text-gray-500">${sizeStr} • ${dateStr}</p>
+            <div class="flex-1 min-w-0 text-center sm:text-left">
+                <p class="text-base font-bold text-gray-900 truncate">${doc.name}</p>
+                <p class="text-xs text-gray-500 font-medium">${sizeStr} • ${dateStr}</p>
             </div>
-            <div class="flex space-x-2">
-                <button class="download-btn text-gray-400 hover:text-gray-600 p-1" title="Save/Share" data-id="${doc._id}">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <div class="flex items-center space-x-3 sm:space-x-1 pt-1">
+                <button class="download-btn p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Download" data-id="${doc._id}">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                     </svg>
                 </button>
-                <button class="share-btn text-gray-400 hover:text-gray-600 p-1" title="Share" data-id="${doc._id}">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <button class="share-btn p-2 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors" title="Share" data-id="${doc._id}">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
                     </svg>
                 </button>
-                <button class="send-btn text-blue-400 hover:text-blue-600 p-1" title="Send via P2P" data-id="${doc._id}">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                <button class="send-btn p-2 text-indigo-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Quick Share" data-id="${doc._id}">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
                     </svg>
                 </button>
-                <button class="delete-btn text-red-400 hover:text-red-600 p-1" title="Delete" data-id="${doc._id}" data-rev="${doc._rev}">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <button class="delete-btn p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete" data-id="${doc._id}" data-rev="${doc._rev}">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                     </svg>
                 </button>
@@ -199,7 +219,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Fetch the full document with attachments
                 const fullDoc = await db.get(doc._id, { attachments: true, binary: true });
 
-                // Robustly find the attachment
+                // If file is already stored natively via our streaming logic
+                if (fullDoc.externalPath && window.Capacitor && window.Capacitor.isNativePlatform()) {
+                    alert(`This large file is already safely stored in your phone's Documents/Offgridshare folder!`);
+                    return;
+                }
+
+                // Robustly find the attachment for older/small files
                 let attachment = null;
                 if (fullDoc._attachments) {
                     if (fullDoc._attachments[doc.name]) {
@@ -212,7 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                if (!attachment) throw new Error('Attachment not found');
+                if (!attachment) throw new Error('File data not found');
 
                 let blobData = attachment.data;
                 let base64Data = (typeof blobData === 'string') ? blobData : null;
@@ -245,16 +271,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     };
                     await requestPerms();
 
-                    // Strategy 1: External Storage (Public Downloads)
+                    // Strategy 1: Documents Folder (Public Downloads)
                     try {
                         const fileName = doc.name;
                         const savedFile = await Filesystem.writeFile({
-                            path: 'Download/' + fileName,
+                            path: fileName,
                             data: base64Data,
-                            directory: 'EXTERNAL_STORAGE',
+                            directory: 'DOCUMENTS',
                             recursive: true
                         });
-                        alert('File saved to Downloads!');
+                        alert('File saved to Documents folder!');
                         return;
                     } catch (extErr) {
                         console.log('Strategy 1 failed:', extErr);
@@ -311,44 +337,59 @@ document.addEventListener('DOMContentLoaded', () => {
             e.stopPropagation();
             try {
                 const fullDoc = await db.get(doc._id, { attachments: true, binary: true });
-                const keys = Object.keys(fullDoc._attachments || {});
-                if (keys.length === 0) throw new Error('No file data');
-
-                const attachment = fullDoc._attachments[keys[0]];
-                let blobData = attachment.data;
-                let base64Data = (typeof blobData === 'string') ? blobData : null;
-
+                
                 if (window.Capacitor && window.Capacitor.isNativePlatform()) {
                     const { Share, Filesystem } = window.Capacitor.Plugins;
+                    let shareUri = null;
 
-                    if (!base64Data) {
-                        const reader = new FileReader();
-                        base64Data = await new Promise((resolve) => {
-                            reader.onloadend = () => resolve(reader.result.split(',')[1]);
-                            reader.readAsDataURL(blobData);
+                    if (fullDoc.externalPath) {
+                        // Large streamed file saved directly to disk
+                        const stat = await Filesystem.stat({
+                            path: fullDoc.externalPath,
+                            directory: fullDoc.directory
                         });
-                    }
+                        shareUri = stat.uri;
+                    } else {
+                        // Legacy/small file saved in PouchDB
+                        const keys = Object.keys(fullDoc._attachments || {});
+                        if (keys.length === 0) throw new Error('No file data');
+                        const attachment = fullDoc._attachments[keys[0]];
+                        let blobData = attachment.data;
+                        let base64Data = (typeof blobData === 'string') ? blobData : null;
 
-                    const tempPath = `share_${Date.now()}_${doc.name}`;
-                    const result = await Filesystem.writeFile({
-                        path: tempPath,
-                        data: base64Data,
-                        directory: 'CACHE'
-                    });
+                        if (!base64Data) {
+                            const reader = new FileReader();
+                            base64Data = await new Promise((resolve) => {
+                                reader.onloadend = () => resolve(reader.result.split(',')[1]);
+                                reader.readAsDataURL(blobData);
+                            });
+                        }
+
+                        const tempPath = `share_${Date.now()}_${doc.name}`;
+                        const result = await Filesystem.writeFile({
+                            path: tempPath,
+                            data: base64Data,
+                            directory: 'CACHE'
+                        });
+                        shareUri = result.uri;
+                    }
 
                     await Share.share({
                         title: doc.name,
-                        text: 'Sharing via OffGridLink',
-                        url: result.uri,
+                        text: 'Sharing via Offgridshare',
+                        url: shareUri,
+                        files: [shareUri],
                         dialogTitle: 'Share File'
                     });
                 } else if (navigator.share) {
-                    let blob = base64Data ? base64ToBlob(base64Data, doc.type) : blobData;
+                    const attachment = docData._attachments[doc.name];
+                    if (!attachment) throw new Error('Attachment missing');
+                    const blob = attachment.data;
                     const file = new File([blob], doc.name, { type: doc.type });
                     await navigator.share({
                         files: [file],
                         title: doc.name,
-                        text: 'Sharing file from OffGridLink'
+                        text: 'Sharing via Offgridshare'
                     });
                 } else {
                     alert('Sharing not supported on this device.');
@@ -372,17 +413,17 @@ document.addEventListener('DOMContentLoaded', () => {
                                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                     </svg>`;
-                sendBtn.classList.add('text-blue-600');
+                sendBtn.classList.add('text-indigo-600');
 
                 try {
                     await window.sendP2PFile(doc._id);
                     // Success feedback
-                    sendBtn.classList.remove('text-blue-600');
+                    sendBtn.classList.remove('text-indigo-600');
                     sendBtn.classList.add('text-green-500');
                     setTimeout(() => {
                         sendBtn.innerHTML = originalIcon;
                         sendBtn.classList.remove('text-green-500');
-                        sendBtn.classList.add('text-blue-400');
+                        sendBtn.classList.add('text-indigo-400');
                     }, 2000);
                 } catch (err) {
                     console.error("Failed to send P2P", err);
@@ -412,5 +453,27 @@ document.addEventListener('DOMContentLoaded', () => {
         // REMOVED card click listener to prevent accidental downloads
 
         return div;
+    }
+    // Handle Electron Server IP
+    if (window.electronAPI) {
+        window.electronAPI.onServerIP((ip) => {
+            console.log('Received Server IP from Electron:', ip);
+            const serverQrDiv = document.getElementById('server-qr');
+            const serverQrContainer = document.getElementById('server-qr-container');
+            const serverIpText = document.getElementById('server-ip-text');
+            const scanServerBtn = document.getElementById('scan-server-btn');
+
+            if (serverQrDiv) {
+                serverQrDiv.innerHTML = '';
+                new QRCode(serverQrDiv, {
+                    text: ip,
+                    width: 150,
+                    height: 150
+                });
+                serverQrContainer.classList.remove('hidden');
+                serverIpText.textContent = ip;
+                if (scanServerBtn) scanServerBtn.classList.add('hidden'); // Laptop doesn't need to scan itself
+            }
+        });
     }
 });

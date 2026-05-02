@@ -4,7 +4,7 @@ android {
     namespace = "io.offgrid.link"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "io.offgrid.link"
+        applicationId "com.logesh.offgridlink"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

@@ -1,6 +1,6 @@
 {
-  "appId": "io.offgrid.link",
-  "appName": "OffGridLink",
+  "appId": "com.logesh.offgridlink",
+  "appName": "Offgridshare",
   "webDir": "public",
   "server": {
     "androidScheme": "http",

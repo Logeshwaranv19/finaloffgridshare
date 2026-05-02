@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OffGridLink</title>
+    <title>Offgridshare - P2P File Sync</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#2563eb">
     <meta http-equiv="Content-Security-Policy"
@@ -13,6 +13,8 @@
     <!-- PouchDB (using CDN for simplicity in this prototype, or local if preferred later) -->
     <!-- PouchDB (local) -->
     <script src="./pouchdb.min.js"></script>
+    <script src="./qrcode.min.js"></script>
+    <script src="./qr-scanner.umd.min.js"></script>
     <style>
         /* Custom scrollbar for a premium feel */
         ::-webkit-scrollbar {
@@ -50,7 +52,7 @@
                         d="M13 10V3L4 14h7v7l9-11h-7z" />
                 </svg>
             </div>
-            <h1 class="text-xl font-bold text-gray-800">OffGridLink</h1>
+            <h1 class="text-xl font-bold text-gray-800">Offgridshare</h1>
         </div>
         <div class="flex items-center space-x-4">
             <button id="settings-btn" class="text-gray-500 hover:text-gray-700">
@@ -66,7 +68,12 @@
                 <span class="w-2 h-2 rounded-full bg-gray-400"></span>
                 <span>Offline</span>
             </div>
-            <button id="p2p-btn" class="text-blue-600 hover:text-blue-800 font-medium text-sm">P2P Connect</button>
+            <button id="quick-share-header-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded-full text-sm font-bold shadow-sm transition-all flex items-center space-x-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+                <span>Quick Share</span>
+            </button>
         </div>
     </header>
 
@@ -75,17 +82,25 @@
         <div class="max-w-4xl mx-auto">
 
             <!-- Actions Bar -->
-            <div class="flex justify-between items-center mb-6">
-                <h2 class="text-2xl font-semibold text-gray-800">My Files</h2>
-                <div>
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 space-y-4 sm:space-y-0">
+                <h2 class="text-2xl font-bold text-gray-800 tracking-tight">My Vault</h2>
+                <div class="flex w-full sm:w-auto space-x-3">
                     <label
-                        class="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition duration-200 flex items-center space-x-2">
+                        class="flex-1 sm:flex-none cursor-pointer bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-2xl shadow-lg transition-all flex items-center justify-center space-x-2 active:scale-95">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
                             stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                         </svg>
-                        <span>Upload File</span>
+                        <span class="font-bold">Add to Vault</span>
                         <input type="file" id="file-input" class="hidden">
+                    </label>
+                    <label
+                        class="flex-1 sm:flex-none bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-2xl shadow-lg transition-all flex items-center justify-center space-x-2 active:scale-95 cursor-pointer">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                        </svg>
+                        <span class="font-bold">Quick Share</span>
+                        <input type="file" id="main-quick-share-input" class="hidden">
                     </label>
                 </div>
             </div>
@@ -132,6 +147,19 @@
                         class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5"
                         placeholder="5984" value="5984">
                 </div>
+                <!-- Laptop QR Code (Only visible on Electron) -->
+                <div id="server-qr-container" class="hidden text-center p-4 bg-blue-50 rounded-lg">
+                    <p class="text-xs font-bold text-blue-700 mb-2 uppercase">Laptop Server QR</p>
+                    <div id="server-qr" class="flex justify-center mb-2"></div>
+                    <p id="server-ip-text" class="text-xs text-blue-600 font-mono"></p>
+                </div>
+                <!-- Phone Scanner Button -->
+                <button id="scan-server-btn" class="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium flex items-center justify-center space-x-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                    </svg>
+                    <span>Scan Laptop QR</span>
+                </button>
                 <div class="flex space-x-3 pt-4">
                     <button id="save-settings-btn"
                         class="flex-1 text-white bg-blue-600 hover:bg-blue-700 font-medium rounded-lg text-sm px-5 py-2.5 text-center">Save
@@ -151,12 +179,14 @@
                 Share files directly with devices on your local network or via WebRTC.
             </p>
 
-            <div class="mb-4 text-center">
-                <button id="auto-connect-btn"
-                    class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline mb-2">
-                    Auto Connect (Same Network)
-                </button>
-                <p class="text-xs text-gray-500">Or use manual copy-paste below:</p>
+            <div class="mb-6 text-center">
+                <p class="text-xs text-gray-500 mb-2 uppercase font-bold tracking-widest">Connect with Peer</p>
+                <p class="text-[10px] text-gray-400">Scan your partner's QR code or copy your ID below to establish the direct link.</p>
+            </div>
+
+            <div class="relative flex py-2 items-center">
+                <div class="flex-grow border-t border-gray-100"></div>
+                <div class="flex-grow border-t border-gray-100"></div>
             </div>
 
             <!-- Signaling -->
@@ -169,15 +199,32 @@
                             placeholder="Generating...">
                         <button id="copy-offer-btn"
                             class="text-white bg-gray-600 hover:bg-gray-700 font-medium rounded-lg text-sm px-3 py-2">Copy</button>
+                        <button id="show-qr-btn"
+                            class="text-white bg-blue-600 hover:bg-blue-700 font-medium rounded-lg text-sm px-3 py-2" title="Show QR Code">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                            </svg>
+                        </button>
                     </div>
                 </div>
 
                 <div class="flex flex-col space-y-2">
                     <label class="text-xs font-semibold uppercase text-gray-500 tracking-wider">Partner ID
                         (Answer)</label>
-                    <input type="text" id="partner-peer-id"
-                        class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 p-2.5"
-                        placeholder="Paste partner's ID here...">
+                    <div class="flex space-x-2">
+                        <input type="text" id="partner-peer-id"
+                            class="flex-1 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 p-2.5"
+                            placeholder="Paste or scan partner's ID...">
+                        <button id="scan-id-btn" class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-sm px-3 py-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                <!-- P2P QR Code -->
+                <div id="p2p-qr-container" class="hidden text-center p-2 bg-gray-50 rounded-lg">
+                    <div id="p2p-qr" class="flex justify-center"></div>
                 </div>
 
                 <div class="flex space-x-3 pt-2">
@@ -188,8 +235,33 @@
                 </div>
             </div>
 
-            <div id="p2p-status-msg" class="mt-4 text-xs text-center text-gray-500"></div>
+            <div id="p2p-actions" class="hidden mt-6 pt-6 border-t border-gray-100">
+                <p class="text-sm font-bold text-gray-700 mb-3 uppercase tracking-wide flex items-center">
+                    <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>
+                    Connection Active
+                </p>
+                <label class="w-full flex items-center justify-center space-x-4 bg-gradient-to-br from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white font-bold py-4 px-4 rounded-2xl cursor-pointer transition-all shadow-xl active:scale-95 border-b-4 border-indigo-800">
+                    <div class="bg-white/20 p-2 rounded-full">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                        </svg>
+                    </div>
+                    <div class="text-left">
+                        <div class="text-lg leading-tight">Quick Share</div>
+                        <div class="text-[10px] font-normal opacity-90">Send files of any size instantly</div>
+                    </div>
+                    <input type="file" id="direct-file-input" class="hidden">
+                </label>
+            </div>
+
+            <div id="p2p-status-msg" class="mt-4 text-xs text-center text-gray-500 font-medium bg-gray-50 py-2 rounded">Ready</div>
         </div>
+    </div>
+
+    <!-- QR Scanner Overlay -->
+    <div id="scanner-container" class="fixed inset-0 bg-black z-[100] hidden flex flex-col items-center justify-center p-4">
+        <video id="qr-video" class="w-full max-w-sm aspect-square object-contain bg-gray-900 rounded-lg overflow-hidden"></video>
+        <button id="close-scanner-btn" class="mt-8 bg-red-600 text-white px-8 py-3 rounded-full font-bold shadow-lg">Close Scanner</button>
     </div>
 
     <!-- Scripts -->

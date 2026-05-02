@@ -2,7 +2,9 @@
 
 document.addEventListener('DOMContentLoaded', () => {
     // UI Elements
-    const p2pBtn = document.getElementById('p2p-btn');
+    // UI Elements
+    const quickShareHeaderBtn = document.getElementById('quick-share-header-btn');
+    const quickShareMainBtn = document.getElementById('quick-share-main-btn');
     const p2pModal = document.getElementById('p2p-modal');
     const closeP2PModal = document.getElementById('close-p2p-modal');
     const myPeerIdInput = document.getElementById('my-peer-id');
@@ -22,10 +24,15 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // Modal Handling
-    p2pBtn.addEventListener('click', () => {
+    const openP2PModal = () => {
         p2pModal.classList.remove('hidden');
         initializePeerConnection();
-    });
+    };
+
+    window.openP2PModal = openP2PModal;
+
+    if (quickShareHeaderBtn) quickShareHeaderBtn.addEventListener('click', openP2PModal);
+    if (quickShareMainBtn) quickShareMainBtn.addEventListener('click', openP2PModal);
 
     closeP2PModal.addEventListener('click', () => {
         p2pModal.classList.add('hidden');
@@ -104,6 +111,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    const scanIdBtn = document.getElementById('scan-id-btn');
+    const p2pQrContainer = document.getElementById('p2p-qr-container');
+    const p2pQrDiv = document.getElementById('p2p-qr');
+
+    scanIdBtn.addEventListener('click', () => {
+        if (window.openQRScanner) {
+            window.openQRScanner(data => {
+                partnerPeerIdInput.value = data;
+                connectBtn.click(); // Auto connect after scan
+            });
+        }
+    });
+
     // WebRTC Logic
     async function initializePeerConnection() {
         if (peerConnection) return; // Already initialized
@@ -121,12 +141,35 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         peerConnection.onicecandidate = (event) => {
-            if (event.candidate) {
-                // Wait for all candidates (simple approach for copy-paste)
-                // console.log("New candidate");
-            } else {
+            if (!event.candidate) {
                 // All candidates gathered
                 generateSignalString();
+            }
+        };
+
+        peerConnection.onconnectionstatechange = () => {
+            console.log('Connection State:', peerConnection.connectionState);
+            const p2pBtn = document.getElementById('quick-share-header-btn');
+            switch(peerConnection.connectionState) {
+                case 'connected':
+                    statusMsg.textContent = 'P2P Link Active!';
+                    if (p2pBtn) p2pBtn.classList.add('bg-green-600');
+                    break;
+                case 'disconnected':
+                case 'failed':
+                    statusMsg.textContent = 'Connection Failed. Try again.';
+                    if (p2pBtn) {
+                        p2pBtn.classList.remove('bg-green-600');
+                        p2pBtn.classList.add('bg-red-600');
+                    }
+                    break;
+            }
+        };
+
+        peerConnection.oniceconnectionstatechange = () => {
+            if (peerConnection.iceConnectionState === 'failed') {
+                statusMsg.textContent = 'Network check failed. Ensure same Wi-Fi.';
+                peerConnection.restartIce();
             }
         };
 
@@ -150,7 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Wait for ICE gathering to complete for the Answer too
         // onicecandidate will trigger generateSignalString -> which updates UI with Answer code
-        statusMsg.textContent = 'Generating Answer... (Copy this back to sender)';
+        statusMsg.textContent = 'Generating Answer... (Copy or show QR to sender)';
     }
 
     async function handleAnswer(answer) {
@@ -164,134 +207,200 @@ document.addEventListener('DOMContentLoaded', () => {
         const encoded = await compressSignal(json);
         myPeerIdInput.value = encoded;
 
+        // Generate QR Code
+        p2pQrDiv.innerHTML = '';
+        new QRCode(p2pQrDiv, {
+            text: encoded,
+            width: 300,
+            height: 300,
+            colorDark: "#000000",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.L // Low correction to keep QR simple for long signals
+        });
+        // p2pQrContainer.classList.remove('hidden'); // DISABLED: Only show when button is clicked
+
         if (peerConnection.localDescription.type === 'offer') {
-            statusMsg.textContent = 'Ready to Connect. Copy your ID to peer.';
+            statusMsg.textContent = 'Ready to Connect. Scan or Copy your ID.';
         } else {
-            statusMsg.textContent = 'Answer generated. Copy this back to peer.';
+            statusMsg.textContent = 'Answer generated. Scan or Copy back to peer.';
         }
     }
 
+    // Toggle QR Code Display
+    const showQrBtn = document.getElementById('show-qr-btn');
+    if (showQrBtn) {
+        showQrBtn.addEventListener('click', () => {
+            if (myPeerIdInput.value && myPeerIdInput.value !== 'Generating...') {
+                p2pQrContainer.classList.toggle('hidden');
+            } else {
+                alert('Still generating ID. Please wait a second.');
+            }
+        });
+    }
+
     function setupDataChannel(channel) {
-        channel.binaryType = 'arraybuffer'; // Ensure we receive ArrayBuffers, not Blobs
+        dataChannel = channel; // IMPORTANT: Update global reference
+        channel.binaryType = 'arraybuffer'; 
+        channel.onerror = (err) => {
+            console.error('Data Channel Error:', err);
+            statusMsg.textContent = 'Data Link Error. Refreshing...';
+        };
+
+        channel.onclose = () => {
+            console.log('Data Channel Closed');
+            const p2pActions = document.getElementById('p2p-actions');
+            if (p2pActions) p2pActions.classList.add('hidden');
+            statusMsg.textContent = 'Peer Disconnected.';
+        };
+
         channel.onopen = () => {
             console.log('Data Channel Open');
             statusMsg.textContent = 'P2P Link Established!';
-            p2pBtn.classList.add('text-green-600');
+            const p2pActions = document.getElementById('p2p-actions');
+            if (p2pActions) p2pActions.classList.remove('hidden');
 
-            // Enable file sending features here if we wanted to separate P2P send
-            // For now, we listen for data
+            // NEW: Automatically send the file if it was picked from the main screen "Quick Share" button
+            if (window.pendingQuickShareFile) {
+                console.log('Auto-sending pending Quick Share file...');
+                const file = window.pendingQuickShareFile;
+                window.pendingQuickShareFile = null; // Reset
+                // Small delay to ensure channel is ready for binary data
+                setTimeout(() => {
+                    window.sendDirectFile(file);
+                }, 500);
+            }
         };
 
         channel.onmessage = async (event) => {
-            // Handle incoming data
-            // Simple protocol: String "META:JSON" or Binary Blob
             const data = event.data;
 
             if (typeof data === 'string' && data.startsWith('META:')) {
-                // Metadata received, prepare for binary
                 window.incomingFileMeta = JSON.parse(data.substring(5));
                 window.incomingFileBuffer = [];
-                console.log('Receiving file:', window.incomingFileMeta.name);
+                window.incomingWebBuffer = [];
+                window.incomingFileBufferLen = 0;
+                window.incomingFileReceivedBytes = 0;
+                
+                // If native, initialize an empty file first to ensure directory exists
+                if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+                    const { Filesystem } = window.Capacitor.Plugins;
+                    await Filesystem.writeFile({
+                        path: `Offgridshare/${window.incomingFileMeta.name}`,
+                        data: '',
+                        directory: 'DOCUMENTS',
+                        recursive: true
+                    }).catch(e => console.log('Init write error', e));
+                }
+                statusMsg.textContent = 'Receiving: 0%';
             } else if (data instanceof ArrayBuffer) {
-                // Binary chunk
-                // For simplicity assuming single chunk or we just aggregate
-                // But dataChannel has limits (16KB-64KB chunks usually). 
-                // For this prototype, assume small files or re-assemble logic needed.
-                // Simplest: PouchDB sync logic handles replication? 
-                // USER REQUEST says: "Data streams directly RAM-to-RAM via WebRTC, then saves to the recipient's local PouchDB."
-
-                // Let's implement simple chunk reassembly for files
                 if (window.incomingFileMeta) {
                     window.incomingFileBuffer.push(data);
+                    window.incomingFileBufferLen += data.byteLength;
 
-                    // Check if done (we need size tracking, simple prototype assumption: one-shot or end marker?)
-                    // Let's assume we receive all pieces. 
-                    // To keep it robust, we should send a dedicated "END" message or track bytes.
-
-                    // For prototype: Just handle small single-chunk files or implementing a simple "END" marker
+                    // Flush to disk every 20MB to reduce Base64 conversion overhead (Much Faster)
+                    if (window.incomingFileBufferLen >= 20 * 1024 * 1024) {
+                        await flushBufferToDisk();
+                    }
                 }
             } else if (typeof data === 'string' && data === 'END') {
-                // File Transfer Complete
-                const blob = new Blob(window.incomingFileBuffer, { type: window.incomingFileMeta.type });
-                saveReceivedFile(blob, window.incomingFileMeta);
-                window.incomingFileMeta = null;
-                window.incomingFileBuffer = [];
-                alert('File received via P2P!');
+                await flushBufferToDisk();
+                await saveReceivedFileNative(window.incomingFileMeta);
             }
         };
     }
 
-    async function saveReceivedFile(blob, meta) {
-        console.log('Attempting to save received file:', meta);
+    async function flushBufferToDisk() {
+        if (window.incomingFileBuffer.length === 0) return;
+        
+        let blob = new Blob(window.incomingFileBuffer);
+        window.incomingFileBuffer = [];
+        window.incomingFileReceivedBytes += window.incomingFileBufferLen;
+        window.incomingFileBufferLen = 0;
 
+        let percent = ((window.incomingFileReceivedBytes / window.incomingFileMeta.size) * 100).toFixed(1);
+        statusMsg.textContent = `Receiving: ${Math.min(percent, 100)}%`;
+
+        if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+            const { Filesystem } = window.Capacitor.Plugins;
+            const reader = new FileReader();
+            const base64 = await new Promise(res => {
+                reader.onloadend = () => res(reader.result.split(',')[1]);
+                reader.readAsDataURL(blob);
+            });
+            
+            await Filesystem.appendFile({
+                path: `Offgridshare/${window.incomingFileMeta.name}`,
+                data: base64,
+                directory: 'DOCUMENTS'
+            }).catch(e => console.error('Append err:', e));
+        } else {
+            // For web fallback, keep in RAM
+            window.incomingWebBuffer.push(blob);
+        }
+    }
+
+    async function saveReceivedFileNative(meta) {
+        console.log('Attempting to save received file metadata:', meta);
         if (!window.offGridDB) {
-            alert('Error: Database not initialized. Cannot save file.');
+            alert('Error: Database not initialized.');
             return;
         }
 
         try {
             const db = window.offGridDB;
+            const docId = 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+            const finalName = meta.name || 'unnamed_file';
 
-            // Convert Blob to Base64
-            const reader = new FileReader();
-            reader.onloadend = async () => {
-                try {
-                    const base64 = reader.result.split(',')[1];
-                    // Use timestamp + random for unique ID
-                    const docId = 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
-                    const finalName = meta.name || 'unnamed_file';
-
-                    const doc = {
-                        _id: docId,
-                        name: finalName,
-                        type: meta.type || 'application/octet-stream',
-                        size: meta.size || blob.size,
-                        createdAt: new Date().toISOString(),
-                        source: 'p2p',
-                        _attachments: {
-                            [finalName]: {
-                                content_type: meta.type || 'application/octet-stream',
-                                data: base64
-                            }
-                        }
-                    };
-
-                    // Put to local PouchDB
-                    const response = await db.put(doc);
-                    console.log('File saved to PouchDB:', response);
-
-                    // VERIFY STORAGE
-                    try {
-                        await db.get(response.id);
-                        console.log('Verification successful: Document exists.');
-                    } catch (verifyErr) {
-                        throw new Error('Verification failed: ' + verifyErr.message);
-                    }
-
-                    // Trigger refresh
-                    window.dispatchEvent(new Event('db-changed'));
-                    alert(`File "${finalName}" Saved to My Files! ✅`);
-
-                    // Force UI update and Sync
-                    const syncStatusEl = document.getElementById('sync-status');
-                    if (syncStatusEl) {
-                        const syncIndicator = syncStatusEl.querySelector('span:first-child');
-                        const syncText = syncStatusEl.querySelector('span:last-child');
-                        if (syncIndicator && syncText) {
-                            syncIndicator.className = 'w-2 h-2 rounded-full bg-yellow-500';
-                            syncText.textContent = 'Syncing...';
-                        }
-                    }
-
-                    // Explicitly trigger sync if possible (logic in sync.js usually listens to db-changed, but we can try to force it via DOM event or global if available)
-                    // The 'db-changed' event usually triggers UI reload, but sync might be continuous.
-
-                } catch (err) {
-                    console.error('Error in save logic:', err);
-                    alert('Failed to save file: ' + err.message);
-                }
+            let doc = {
+                _id: docId,
+                name: finalName,
+                type: meta.type || 'application/octet-stream',
+                size: meta.size || window.incomingFileReceivedBytes,
+                createdAt: new Date().toISOString(),
+                source: 'p2p'
             };
-            reader.readAsDataURL(blob);
+
+            if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+                // We saved the actual file directly to DOCUMENTS/Offgridshare/
+                doc.externalPath = `Offgridshare/${finalName}`;
+                doc.directory = 'DOCUMENTS';
+            } else {
+                // Web Fallback: save to PouchDB attachments
+                const finalBlob = new Blob(window.incomingWebBuffer, { type: meta.type });
+                const reader = new FileReader();
+                const base64 = await new Promise(res => {
+                    reader.onloadend = () => res(reader.result.split(',')[1]);
+                    reader.readAsDataURL(finalBlob);
+                });
+                doc._attachments = {
+                    [finalName]: {
+                        content_type: meta.type || 'application/octet-stream',
+                        data: base64
+                    }
+                };
+            }
+
+            if (meta.mode === 'direct') {
+                console.log('Quick Share: Skipping PouchDB record as requested.');
+                alert(`Direct Share Success! ✅\nFile saved to: Documents/Offgridshare/${finalName}`);
+                statusMsg.textContent = 'Ready';
+                return; // BYPASS POUCHDB
+            }
+
+            await db.put(doc);
+            window.dispatchEvent(new Event('db-changed'));
+            alert(`File "${finalName}" Saved to Vault! ✅`);
+            statusMsg.textContent = 'Ready';
+
+            const syncStatusEl = document.getElementById('sync-status');
+            if (syncStatusEl) {
+                const syncIndicator = syncStatusEl.querySelector('span:first-child');
+                const syncText = syncStatusEl.querySelector('span:last-child');
+                if (syncIndicator && syncText) {
+                    syncIndicator.className = 'w-2 h-2 rounded-full bg-yellow-500';
+                    syncText.textContent = 'Syncing...';
+                }
+            }
 
         } catch (err) {
             console.error('Critical Error saving file:', err);
@@ -407,7 +516,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Let's attach a global sender
     window.sendP2PFile = async (docId) => {
-        // ... existing sendP2PFile logic ...
         if (!dataChannel || dataChannel.readyState !== 'open') {
             alert('P2P not connected!');
             return;
@@ -415,31 +523,58 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const db = window.offGridDB;
         const doc = await db.get(docId, { attachments: true, binary: true });
-        const attachment = doc._attachments[doc.name]; // Assuming one attachment
+        const attachment = doc._attachments[doc.name]; 
         const blob = attachment.data;
 
         // 1. Send Meta
         const meta = { name: doc.name, type: doc.type, size: doc.size };
         dataChannel.send(`META:${JSON.stringify(meta)}`);
 
-        // 2. Send Data (Chunking for large files)
-        // const chunkSize = 16384; 
-        // For prototype, try sending directly. Chrome handles larger messages (up to 256KB safely, sometimes more)
-        // If file is large, we MUST chunk.
+        // 2. Stream Data Chunk by Chunk (OPTIMIZED for speed)
+        const CHUNK_SIZE = 64 * 1024; // 64KB chunks
+        const MAX_BUFFER = 1 * 1024 * 1024; // 1MB buffer threshold
+        let offset = 0;
+        dataChannel.bufferedAmountLowThreshold = 256 * 1024; // 256KB
+        
+        statusMsg.textContent = 'Vault Sending: 0%';
 
-        const arrayBuffer = await blob.arrayBuffer();
-        const MAX_CHUNK = 16 * 1024; // 16KB safe limit
-        for (let i = 0; i < arrayBuffer.byteLength; i += MAX_CHUNK) {
-            dataChannel.send(arrayBuffer.slice(i, i + MAX_CHUNK));
-        }
+        const sendNextChunk = async () => {
+            try {
+                while (offset < doc.size) {
+                    if (dataChannel.bufferedAmount > MAX_BUFFER) {
+                        dataChannel.onbufferedamountlow = () => {
+                            dataChannel.onbufferedamountlow = null;
+                            sendNextChunk();
+                        };
+                        return;
+                    }
 
-        // 3. Send End
-        dataChannel.send('END');
-        console.log('File sent via P2P');
-        alert('File Sent!');
+                    const slice = blob.slice(offset, offset + CHUNK_SIZE);
+                    const buffer = await slice.arrayBuffer();
+                    
+                    if (dataChannel.readyState !== 'open') return;
+                    dataChannel.send(buffer);
+                    offset += buffer.byteLength;
+
+                    if (offset % (CHUNK_SIZE * 8) === 0 || offset >= doc.size) {
+                        let percent = ((offset / doc.size) * 100).toFixed(1);
+                        statusMsg.textContent = `Vault Sending: ${Math.min(percent, 100)}%`;
+                    }
+                }
+
+                dataChannel.send('END');
+                statusMsg.textContent = 'Vault File Sent!';
+                alert('Quick Share: Vault File Sent! ✅');
+            } catch (err) {
+                console.error('Vault send error:', err);
+                statusMsg.textContent = 'Send Failed';
+            }
+        };
+
+        sendNextChunk();
     };
 
-    // New Direct Send Function (Bypasses DB)
+    // New Direct Send Function (Bypasses DB, Supports 500MB+ Streams)
     window.sendDirectFile = async (file) => {
         if (!dataChannel || dataChannel.readyState !== 'open') {
             alert('P2P not connected!');
@@ -450,16 +585,51 @@ document.addEventListener('DOMContentLoaded', () => {
         const meta = { name: file.name, type: file.type, size: file.size, mode: 'direct' };
         dataChannel.send(`META:${JSON.stringify(meta)}`);
 
-        // 2. Send Data
-        const arrayBuffer = await file.arrayBuffer();
-        const MAX_CHUNK = 16 * 1024; // 16KB safe limit
-        for (let i = 0; i < arrayBuffer.byteLength; i += MAX_CHUNK) {
-            dataChannel.send(arrayBuffer.slice(i, i + MAX_CHUNK));
-        }
+        // 2. Stream Data Chunk by Chunk (OPTIMIZED for maximum speed)
+        const CHUNK_SIZE = 128 * 1024; // 128KB chunks
+        const MAX_BUFFER = 4 * 1024 * 1024; // 4MB buffer threshold (Allow more pipelining)
+        let offset = 0;
+        dataChannel.bufferedAmountLowThreshold = 512 * 1024; // 512KB threshold
+        
+        statusMsg.textContent = 'Sending: 0%';
 
-        // 3. Send End
-        dataChannel.send('END');
-        console.log('Direct file sent via P2P');
-        alert('File Sent (Direct)!');
+        const sendNextChunk = async () => {
+            try {
+                while (offset < file.size) {
+                    // Pipeline chunks until we hit the 1MB threshold
+                    if (dataChannel.bufferedAmount > MAX_BUFFER) {
+                        dataChannel.onbufferedamountlow = () => {
+                            dataChannel.onbufferedamountlow = null;
+                            sendNextChunk();
+                        };
+                        return;
+                    }
+
+                    const slice = file.slice(offset, offset + CHUNK_SIZE);
+                    const buffer = await slice.arrayBuffer();
+                    
+                    if (dataChannel.readyState !== 'open') return;
+                    dataChannel.send(buffer);
+                    offset += buffer.byteLength;
+
+                    // Update UI every ~512KB
+                    if (offset % (CHUNK_SIZE * 8) === 0 || offset >= file.size) {
+                        let percent = ((offset / file.size) * 100).toFixed(1);
+                        statusMsg.textContent = `Sending: ${Math.min(percent, 100)}%`;
+                    }
+                }
+
+                // 3. Send End
+                dataChannel.send('END');
+                console.log('Quick Share stream finished');
+                statusMsg.textContent = 'File Sent!';
+                alert('Quick Share: File Sent Successfully! ✅');
+            } catch (err) {
+                console.error('Send error:', err);
+                statusMsg.textContent = 'Send Failed';
+            }
+        };
+
+        sendNextChunk();
     };
 });

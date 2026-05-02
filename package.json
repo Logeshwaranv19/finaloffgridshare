@@ -1,5 +1,5 @@
 {
-  "name": "offgridlink",
+  "name": "offgridshare",
   "version": "1.0.0",
   "description": "Offline-first PWA for file sharing",
   "main": "main.js",
